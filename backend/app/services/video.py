@@ -1,3 +1,4 @@
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -17,6 +18,45 @@ def _base_ydl_opts() -> dict:
     if ffmpeg:
         opts["ffmpeg_location"] = ffmpeg
     return opts
+
+
+def _ffprobe_binary() -> str:
+    ffmpeg = get_settings().ffmpeg_location.strip()
+    if ffmpeg:
+        p = Path(ffmpeg)
+        if p.is_file():
+            return str(p.with_name("ffprobe.exe" if p.suffix.lower() == ".exe" else "ffprobe"))
+        return str(p / "ffprobe.exe")
+    return "ffprobe"
+
+
+def probe_media_duration(path_str: str) -> float:
+    """Return media duration in seconds via ffprobe (accurate for local video files)."""
+    path = Path(path_str)
+    if not path.exists():
+        return 0.0
+    try:
+        result = subprocess.run(
+            [
+                _ffprobe_binary(),
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                str(path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            return max(0.0, float(result.stdout.strip()))
+    except Exception:
+        pass
+    return 0.0
 
 
 def download_audio_from_url(url: str) -> tuple[str, float]:
@@ -90,12 +130,16 @@ def prepare_local_audio(path_str: str) -> tuple[str, float]:
         ],
     }
 
+    probed = probe_media_duration(str(path))
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(str(path), download=True)
             duration = float(info.get("duration") or 0)
-    except Exception as e:
-        return str(path), 0.0
+    except Exception:
+        return str(path), probed
+
+    if probed > duration:
+        duration = probed
 
     audio_files = list(Path(tmp_dir).glob("audio.*"))
     if audio_files:

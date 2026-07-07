@@ -1,7 +1,7 @@
 import logging
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Callable, Optional
 
 from fastapi import APIRouter, HTTPException
 
@@ -14,6 +14,7 @@ from app.models.schemas import (
     AutoPipelineRunRequest,
     AutoPipelineRunResponse,
     PipelineFinishRequest,
+    PipelineFinishStartResponse,
     PipelineRunRequest,
     PipelineRunResponse,
 )
@@ -27,10 +28,12 @@ from app.services.google_integrations import (
     derive_video_title,
     ensure_registry_spreadsheet,
 )
+from app.services.jobs import job_manager
 from app.services.storage import storage
 from app.services.transcribe import transcribe_source
 from app.services.translate import translate_text
 from app.services.video import VideoError
+from app.services.workers import submit_task
 
 router = APIRouter(prefix="/api", tags=["pipeline"])
 
@@ -72,6 +75,7 @@ def _translate_languages_parallel(
     transcript: str,
     detected_language: str,
     targets: list[tuple[str, str]],
+    on_language_done: Optional[Callable[[str, int, int], None]] = None,
 ) -> dict[str, str]:
     if not targets:
         return {}
@@ -95,6 +99,8 @@ def _translate_languages_parallel(
             name, text = future.result()
             if text:
                 translations[name] = text
+                if on_language_done:
+                    on_language_done(name, len(translations), len(targets))
 
     return translations
 
@@ -108,7 +114,11 @@ def _finish_auto_pipeline(
     title: Optional[str] = None,
     upload_filename: Optional[str] = None,
     target_languages: Optional[list[str]] = None,
+    on_progress: Optional[Callable[[str, float], None]] = None,
 ) -> AutoPipelineRunResponse:
+    if on_progress:
+        on_progress("Preparing Google registry…", 0.05)
+
     try:
         sheet_url = ensure_registry_spreadsheet()
     except ValueError as e:
@@ -123,37 +133,72 @@ def _finish_auto_pipeline(
 
     translations: dict[str, str] = {}
     targets = _translation_targets(detected_language, target_languages)
-    if not targets:
-        raise HTTPException(status_code=400, detail="Select at least one target language to translate into.")
-    logger.info("Pipeline finish: translating into %d languages (%d workers)", len(targets), get_settings().translate_workers)
-    translations = _translate_languages_parallel(transcript, detected_language, targets)
-    if not translations:
-        raise HTTPException(
-            status_code=500,
-            detail="Translation produced no results. Check your internet connection or try fewer languages.",
+
+    if targets:
+        if on_progress:
+            on_progress(f"Translating into {len(targets)} language(s)…", 0.12)
+
+        def _lang_done(name: str, done: int, total: int) -> None:
+            if on_progress:
+                on_progress(
+                    f"Translated {name} ({done}/{total})",
+                    0.12 + 0.68 * (done / max(1, total)),
+                )
+
+        logger.info(
+            "Pipeline finish: translating into %d languages (%d workers)",
+            len(targets),
+            get_settings().translate_workers,
         )
+        translations = _translate_languages_parallel(
+            transcript, detected_language, targets, on_language_done=_lang_done
+        )
+        if not translations:
+            raise HTTPException(
+                status_code=500,
+                detail="Translation produced no results. Check your internet connection or try fewer languages.",
+            )
+    elif on_progress:
+        on_progress("Skipping translation — saving original transcript only", 0.5)
 
     now = datetime.now(timezone.utc)
     date_str = now.strftime("%Y-%m-%d")
     time_str = now.strftime("%H:%M UTC")
     admin_cfg = storage.get_admin_config()
 
+    if on_progress:
+        on_progress("Creating Google Doc…", 0.85)
+
     try:
-        _, doc_url = create_google_doc_multilingual(
-            title=resolved_title,
-            transcript=transcript,
-            translations=translations,
-            source_language=detected_language,
-            date=date_str,
-            time=time_str,
-            source_video=source,
-            folder_id=admin_cfg.get("docs_folder_id"),
-        )
+        if translations:
+            _, doc_url = create_google_doc_multilingual(
+                title=resolved_title,
+                transcript=transcript,
+                translations=translations,
+                source_language=detected_language,
+                date=date_str,
+                time=time_str,
+                source_video=source,
+                folder_id=admin_cfg.get("docs_folder_id"),
+            )
+            language_label = f"{detected_language} + {len(translations)} translations"
+        else:
+            _, doc_url = create_google_doc(
+                title=resolved_title,
+                transcript=transcript,
+                date=date_str,
+                time=time_str,
+                source_video=source,
+                language=detected_language,
+                folder_id=admin_cfg.get("docs_folder_id"),
+            )
+            language_label = detected_language
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to create Google Doc: {e}") from e
 
     sheet_logged = False
-    language_label = f"{detected_language} + {len(translations)} translations"
+    if on_progress:
+        on_progress("Logging to registry sheet…", 0.95)
     try:
         append_to_sheet(
             sheet_url=sheet_url,
@@ -327,18 +372,43 @@ def list_pipeline_languages():
     }
 
 
-@router.post("/pipeline/finish", response_model=AutoPipelineRunResponse)
+@router.post("/pipeline/finish", response_model=PipelineFinishStartResponse)
 def run_pipeline_finish(body: PipelineFinishRequest):
-    """Translate transcript, save multilingual Doc + registry Sheet (after async transcribe)."""
+    """Translate (optional), save Doc + registry Sheet — runs as background job."""
     if not get_credentials():
         raise HTTPException(status_code=401, detail="Connect your Google account first")
 
-    return _finish_auto_pipeline(
-        source=body.source,
-        transcript=body.transcript,
-        detected_language=body.detected_language,
-        duration=body.duration,
-        title=body.title,
-        upload_filename=body.upload_filename,
-        target_languages=body.target_languages,
-    )
+    job_id = job_manager.create()
+    submit_task(_run_pipeline_finish_job, job_id, body.model_dump())
+    return PipelineFinishStartResponse(job_id=job_id)
+
+
+def _run_pipeline_finish_job(job_id: str, body_data: dict) -> None:
+    body = PipelineFinishRequest(**body_data)
+
+    def on_progress(step: str, progress: float) -> None:
+        job_manager.update(job_id, status="running", step=step, progress=progress)
+
+    try:
+        job_manager.update(job_id, status="running", step="Starting save pipeline", progress=0.02)
+        result = _finish_auto_pipeline(
+            source=body.source,
+            transcript=body.transcript,
+            detected_language=body.detected_language,
+            duration=body.duration,
+            title=body.title,
+            upload_filename=body.upload_filename,
+            target_languages=body.target_languages or None,
+            on_progress=on_progress,
+        )
+        job_manager.update(
+            job_id,
+            status="completed",
+            step="Done",
+            progress=1.0,
+            result=result.model_dump(),
+        )
+    except HTTPException as e:
+        job_manager.update(job_id, status="failed", error=str(e.detail))
+    except Exception as e:
+        job_manager.update(job_id, status="failed", error=str(e))

@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Literal, Optional
 
 import httpx
@@ -42,6 +43,26 @@ def _normalize_lang(code: Optional[str]) -> Optional[str]:
     return code
 
 
+def _translate_parts_parallel(
+    parts: list[str],
+    translate_part,
+) -> str:
+    if len(parts) <= 1:
+        return translate_part(parts[0]) if parts else ""
+
+    settings = get_settings()
+    workers = max(1, min(settings.translate_workers, len(parts)))
+    results: list[str | None] = [None] * len(parts)
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = {pool.submit(translate_part, part): i for i, part in enumerate(parts)}
+        for future in as_completed(futures):
+            idx = futures[future]
+            results[idx] = future.result()
+
+    return "\n".join(r for r in results if r)
+
+
 def _chunk_text(text: str, max_len: int = MAX_CHUNK) -> list[str]:
     if len(text) <= max_len:
         return [text]
@@ -68,10 +89,9 @@ def _translate_google_cloud_api(
     url = "https://translation.googleapis.com/language/translate/v2"
     src = _normalize_lang(source)
     parts = _chunk_text(text)
-    translated: list[str] = []
 
     with httpx.Client(timeout=120.0) as client:
-        for part in parts:
+        def _one(part: str) -> str:
             params: dict = {
                 "key": api_key,
                 "q": part,
@@ -83,9 +103,9 @@ def _translate_google_cloud_api(
             resp = client.post(url, params=params)
             resp.raise_for_status()
             data = resp.json()
-            translated.append(data["data"]["translations"][0]["translatedText"])
+            return data["data"]["translations"][0]["translatedText"]
 
-    return "\n".join(translated)
+        return _translate_parts_parallel(parts, _one)
 
 
 def _translate_google_free(
@@ -102,4 +122,4 @@ def _translate_google_free(
     src = _normalize_lang(source)
     translator = GoogleTranslator(source=src or "auto", target=target)
     parts = _chunk_text(text)
-    return "\n".join(translator.translate(part) for part in parts)
+    return _translate_parts_parallel(parts, translator.translate)

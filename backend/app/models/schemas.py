@@ -177,6 +177,10 @@ class PipelineFinishRequest(BaseModel):
     target_languages: list[str] = Field(default_factory=list)
 
 
+class PipelineFinishStartResponse(BaseModel):
+    job_id: str
+
+
 class JobStatusResponse(BaseModel):
     job_id: str
     status: Literal["pending", "running", "completed", "failed"]

@@ -5,6 +5,7 @@ import type { ToastActionElement, ToastProps } from "@/components/ui/toast";
 
 const TOAST_LIMIT = 5;
 const TOAST_REMOVE_DELAY = 5000;
+const TOAST_DEFAULT_DURATION = 5000;
 
 type ToasterToast = ToastProps & {
   id: string;
@@ -73,9 +74,19 @@ function dispatch(action: Action) {
   listeners.forEach((listener) => listener(memoryState));
 }
 
-export function toast({ ...props }: Omit<ToasterToast, "id">) {
+export function toast({ duration = TOAST_DEFAULT_DURATION, ...props }: Omit<ToasterToast, "id"> & { duration?: number }) {
   const id = genId();
   dispatch({ type: actionTypes.ADD_TOAST, toast: { ...props, id, open: true } });
+
+  if (duration > 0) {
+    const existing = toastTimeouts.get(id);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(() => {
+      dispatch({ type: actionTypes.DISMISS_TOAST, toastId: id });
+    }, duration);
+    toastTimeouts.set(id, timer);
+  }
+
   return { id, dismiss: () => dispatch({ type: actionTypes.DISMISS_TOAST, toastId: id }) };
 }
 

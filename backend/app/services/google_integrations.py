@@ -89,6 +89,52 @@ def _move_to_folder(drive_service, doc_id: str, folder_id: Optional[str]) -> Non
         pass
 
 
+def _insert_page_break(docs_service, doc_id: str) -> None:
+    doc = docs_service.documents().get(documentId=doc_id).execute()
+    index = _append_index(doc)
+    docs_service.documents().batchUpdate(
+        documentId=doc_id,
+        body={"requests": [{"insertPageBreak": {"location": {"index": index}}}]},
+    ).execute()
+
+
+def _append_language_section(
+    docs_service,
+    doc_id: str,
+    lang_name: str,
+    text: str,
+    *,
+    new_page: bool = True,
+) -> int:
+    """Append a language heading + transcript; returns characters written."""
+    if new_page:
+        _insert_page_break(docs_service, doc_id)
+    heading = f"\n{lang_name}\n\n"
+    written = _append_text(docs_service, doc_id, heading)
+    doc = docs_service.documents().get(documentId=doc_id).execute()
+    index = _append_index(doc) - len(text) - 2
+    if index > 1:
+        docs_service.documents().batchUpdate(
+            documentId=doc_id,
+            body={
+                "requests": [
+                    {
+                        "updateParagraphStyle": {
+                            "range": {
+                                "startIndex": max(1, index - len(lang_name) - 1),
+                                "endIndex": max(2, index - 1),
+                            },
+                            "paragraphStyle": {"namedStyleType": "HEADING_2"},
+                            "fields": "namedStyleType",
+                        }
+                    }
+                ]
+            },
+        ).execute()
+    written += _append_text(docs_service, doc_id, text)
+    return written
+
+
 def _create_empty_doc(docs_service, title: str) -> str:
     doc = docs_service.documents().create(body={"title": title[:200]}).execute()
     return doc["documentId"]
@@ -256,15 +302,15 @@ def create_google_doc_multilingual(
     if notes:
         header += f"Notes: {notes}\n"
 
-    used = _append_text(docs_service, doc_id, f"{header}\n--- Original ({source_language}) ---\n\n")
+    used = _append_text(docs_service, doc_id, f"{header}\n{source_language}\n\n")
     used += _append_text(docs_service, doc_id, transcript)
 
     translation_links: list[str] = []
 
     for lang_name, text in translations.items():
-        section = f"\n\n--- {lang_name} ---\n\n{text}"
-        if used + len(section) < GOOGLE_DOC_CHAR_LIMIT:
-            used += _append_text(docs_service, doc_id, section)
+        section_len = len(text) + len(lang_name) + 32
+        if used + section_len < GOOGLE_DOC_CHAR_LIMIT:
+            used += _append_language_section(docs_service, doc_id, lang_name, text, new_page=True)
             continue
 
         # Spill into a dedicated doc for this language (avoids 400 precondition / size errors).

@@ -232,20 +232,26 @@ export const api = {
       60 * 60 * 1000
     ),
 
-  pipelineFinish: (body: {
-    source: string;
-    transcript: string;
-    detected_language: string;
-    duration: number;
-    title?: string;
-    upload_filename?: string;
-    target_languages: string[];
-  }) =>
-    apiFetch<import("./types").AutoPipelineResponse>(
-      "/api/pipeline/finish",
-      { method: "POST", body: JSON.stringify(body) },
-      30 * 60 * 1000
-    ),
+  pipelineFinish: async (
+    body: {
+      source: string;
+      transcript: string;
+      detected_language: string;
+      duration: number;
+      title?: string;
+      upload_filename?: string;
+      target_languages: string[];
+    },
+    onUpdate?: (status: JobStatusResponse) => void
+  ) => {
+    const start = await apiFetch<{ job_id: string }>("/api/pipeline/finish", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    const job = await waitForJob(start.job_id, onUpdate ?? (() => {}), 2000, 30 * 60 * 1000);
+    const full = await api.jobStatus(start.job_id, true);
+    return full.result as import("./types").AutoPipelineResponse;
+  },
 };
 
 export function waitForJob(
@@ -268,8 +274,8 @@ export function waitForJob(
         onUpdate(status);
 
         if (status.status === "completed") {
-          const result = await api.jobResult(jobId);
-          return { ...status, result };
+          const full = await api.jobStatus(jobId, true);
+          return { ...full, result: full.result ?? (await api.jobResult(jobId)) };
         }
         if (status.status === "failed") {
           throw new Error(status.error || "Transcription failed");

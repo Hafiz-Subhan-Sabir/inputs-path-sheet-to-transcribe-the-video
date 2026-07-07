@@ -13,10 +13,10 @@ import { api, waitForJob } from "@/lib/api";
 import { detectSourceClient } from "@/lib/detect-source";
 import type { AutoPipelineResponse, PipelineStep, PrefetchStatusResponse, SourceType } from "@/lib/types";
 import {
-  defaultTargetLanguages,
   normalizeLangCode,
   YOUTUBE_POPULAR_LANGUAGES,
 } from "@/lib/youtube-languages";
+import { normalizeProgress, transcribeProgressFromStep } from "@/lib/progress";
 import { formatDuration } from "@/lib/utils";
 import {
   CheckCircle2,
@@ -78,6 +78,7 @@ export function StudioWorkspace({ connected, sheetUrl, onStepChange, onSheetUrl 
   const [progressIndeterminate, setProgressIndeterminate] = useState(false);
   const [transcriptReview, setTranscriptReview] = useState<TranscriptReview | null>(null);
   const [selectedLanguages, setSelectedLanguages] = useState<string[]>([]);
+  const [wantTranslation, setWantTranslation] = useState(false);
   const [result, setResult] = useState<AutoPipelineResponse | null>(null);
   const [viewLang, setViewLang] = useState<"original" | string>("original");
   const [pathCandidates, setPathCandidates] = useState<string[]>([]);
@@ -204,8 +205,9 @@ export function StudioWorkspace({ connected, sheetUrl, onStepChange, onSheetUrl 
 
         const job = await waitForJob(transcribeRes.job_id, (status) => {
           setStatusStep(status.step || "Transcribing audio…");
-          setProgress(Math.max(0.02, status.progress));
+          setProgress(transcribeProgressFromStep(status.step || "", status.progress));
           setProgressPhase("transcript");
+          setProgressIndeterminate(false);
         });
 
         if (!job.result?.transcript) {
@@ -222,7 +224,8 @@ export function StudioWorkspace({ connected, sheetUrl, onStepChange, onSheetUrl 
         };
 
         setTranscriptReview(review);
-        setSelectedLanguages(defaultTargetLanguages(job.result.language));
+        setSelectedLanguages([]);
+        setWantTranslation(false);
         setProgress(1);
         onStepChange("transcript");
 
@@ -248,74 +251,93 @@ export function StudioWorkspace({ connected, sheetUrl, onStepChange, onSheetUrl 
     [connected, onStepChange, preview?.title, uploadId, uploadedFilename, prefetch?.cache_id]
   );
 
-  const runTranslateAndSave = useCallback(async () => {
-    if (!connected || !transcriptReview || processingRef.current) return;
-    if (selectedLanguages.length === 0) {
-      toast({
-        title: "Pick languages",
-        description: "Select at least one language to translate into.",
-        variant: "destructive",
-      });
-      return;
-    }
+  const runSavePipeline = useCallback(
+    async (translate: boolean) => {
+      if (!connected || !transcriptReview || processingRef.current) return;
+      if (translate && selectedLanguages.length === 0) {
+        toast({
+          title: "Pick languages",
+          description: "Select at least one language, or turn off translation to save the original only.",
+          variant: "destructive",
+        });
+        return;
+      }
 
-    processingRef.current = true;
-    setProcessing(true);
-    setProgressIndeterminate(true);
-    onStepChange("translate");
-    setProgressPhase("translate");
-    setProgress(0.1);
-    setStatusStep(`Translating into ${selectedLanguages.length} language(s)…`);
-
-    try {
-      const pipelineResult = await api.pipelineFinish({
-        source: transcriptReview.source,
-        title: transcriptReview.title,
-        transcript: transcriptReview.transcript,
-        detected_language: transcriptReview.detected_language,
-        duration: transcriptReview.duration,
-        upload_filename: transcriptReview.upload_filename,
-        target_languages: selectedLanguages,
-      });
-
+      processingRef.current = true;
+      setProcessing(true);
       setProgressIndeterminate(false);
-      onStepChange("save");
-      setProgressPhase("save");
-      setProgress(0.96);
-      setStatusStep("Saved to Google Docs & registry sheet");
+      setProgress(0.02);
+      onStepChange(translate ? "translate" : "save");
+      setProgressPhase(translate ? "translate" : "save");
+      setStatusStep(
+        translate
+          ? `Translating into ${selectedLanguages.length} language(s)…`
+          : "Saving to Google Docs & registry sheet…"
+      );
 
-      setResult(pipelineResult);
-      setTranscriptReview(null);
-      if (pipelineResult.sheet_url) onSheetUrl(pipelineResult.sheet_url);
-      setViewLang("original");
-      setProgress(1);
-      onStepChange("done");
+      try {
+        const pipelineResult = await api.pipelineFinish(
+          {
+            source: transcriptReview.source,
+            title: transcriptReview.title,
+            transcript: transcriptReview.transcript,
+            detected_language: transcriptReview.detected_language,
+            duration: transcriptReview.duration,
+            upload_filename: transcriptReview.upload_filename,
+            target_languages: translate ? selectedLanguages : [],
+          },
+          (status) => {
+            setStatusStep(status.step || "Processing…");
+            setProgress(normalizeProgress(status.progress));
+            if (status.step?.toLowerCase().includes("translat")) {
+              setProgressPhase("translate");
+            } else if (status.step?.toLowerCase().includes("google") || status.step?.toLowerCase().includes("saving")) {
+              setProgressPhase("save");
+            }
+          }
+        );
 
-      toast({
-        title: "All done!",
-        description: `"${pipelineResult.title}" saved to Google Docs and your registry sheet.`,
-      });
+        onStepChange("save");
+        setProgressPhase("save");
+        setProgress(0.98);
+        setStatusStep("Saved to Google Docs & registry sheet");
+
+        setResult(pipelineResult);
+        setTranscriptReview(null);
+        if (pipelineResult.sheet_url) onSheetUrl(pipelineResult.sheet_url);
+        setViewLang("original");
+        setProgress(1);
+        onStepChange("done");
+
+        toast({
+          title: "All done!",
+          description: translate
+            ? `"${pipelineResult.title}" saved with ${Object.keys(pipelineResult.translations).length} translation(s).`
+            : `"${pipelineResult.title}" saved to Google Docs and your registry sheet.`,
+        });
       } catch (err) {
         const message = err instanceof Error ? err.message : "Unknown error";
         const isDocError = message.toLowerCase().includes("google doc");
         toast({
-          title: isDocError ? "Save to Google failed" : "Translation failed",
+          title: isDocError ? "Save to Google failed" : translate ? "Translation failed" : "Save failed",
           description: message,
           variant: "destructive",
+          duration: 8000,
         });
-        // Keep transcript review so user can retry translate/save without re-transcribing.
         if (transcriptReview) {
           onStepChange("transcript");
         } else {
           onStepChange("input");
         }
-    } finally {
-      setProcessing(false);
-      setStatusStep("");
-      setProgressIndeterminate(false);
-      processingRef.current = false;
-    }
-  }, [connected, onStepChange, onSheetUrl, selectedLanguages, transcriptReview]);
+      } finally {
+        setProcessing(false);
+        setStatusStep("");
+        setProgressIndeterminate(false);
+        processingRef.current = false;
+      }
+    },
+    [connected, onStepChange, onSheetUrl, selectedLanguages, transcriptReview]
+  );
 
   const tryAutoStart = useCallback(
     (normalizedSource: string, type: SourceType, triggerKey: string, title?: string) => {
@@ -415,9 +437,18 @@ export function StudioWorkspace({ connected, sheetUrl, onStepChange, onSheetUrl 
     setPendingPathHint(null);
 
     try {
-      const found = await api.findLocalFile(file.name);
+      let found: { filename: string; matches: string[] } | null = null;
+      try {
+        found = await api.findLocalFile(file.name);
+      } catch (findErr) {
+        const msg = findErr instanceof Error ? findErr.message : "";
+        const missingEndpoint =
+          msg.toLowerCase().includes("not found") || msg.includes("404");
+        if (!missingEndpoint) throw findErr;
+        // Backend may be outdated — fall through to upload / path hint.
+      }
 
-      if (found.matches.length === 1) {
+      if (found?.matches.length === 1) {
         applyLocalPath(found.matches[0]);
         toast({
           title: "File found on your PC",
@@ -426,7 +457,7 @@ export function StudioWorkspace({ connected, sheetUrl, onStepChange, onSheetUrl 
         return;
       }
 
-      if (found.matches.length > 1) {
+      if (found?.matches.length > 1) {
         setPathCandidates(found.matches);
         setSource(file.name);
         toast({
@@ -442,6 +473,7 @@ export function StudioWorkspace({ connected, sheetUrl, onStepChange, onSheetUrl 
         toast({
           title: "Paste full path for instant start",
           description: `This file is ${formatFileSize(file.size)}. Paste the full path above (e.g. C:\\Users\\PC\\Downloads\\...\\${file.name}) instead of uploading.`,
+          duration: 10000,
         });
         return;
       }
@@ -468,6 +500,7 @@ export function StudioWorkspace({ connected, sheetUrl, onStepChange, onSheetUrl 
         title: "Could not use file",
         description: err instanceof Error ? err.message : "Unknown error",
         variant: "destructive",
+        duration: 8000,
       });
     } finally {
       setUploading(false);
@@ -658,8 +691,10 @@ export function StudioWorkspace({ connected, sheetUrl, onStepChange, onSheetUrl 
               />
               <p className="text-xs leading-relaxed text-muted-foreground">
                 {progressPhase === "transcript"
-                  ? "Progress tracks actual video position once the AI model loads. Long videos on CPU can take 1–3+ hours — keep this tab and backend terminal open."
-                  : "Translating in parallel threads, then saving to Google Docs and your registry sheet."}
+                  ? "Progress follows video time (e.g. 4:15 / 1:58:49). Long CPU runs can take hours — keep backend running."
+                  : progressPhase === "translate"
+                    ? "Languages translate in parallel threads; progress updates per completed language."
+                    : "Saving to Google Docs and your registry sheet."}
               </p>
             </div>
           )}
@@ -675,8 +710,8 @@ export function StudioWorkspace({ connected, sheetUrl, onStepChange, onSheetUrl 
               Transcript ready — review before translating
             </CardTitle>
             <CardDescription>
-              Detected {transcriptReview.detected_language} · {formatDuration(transcriptReview.duration)} · Pick
-              target languages below, then start translation.
+              Detected {transcriptReview.detected_language} · {formatDuration(transcriptReview.duration)} · Save
+              as-is or translate into selected languages first.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-6 p-6 sm:p-8">
@@ -687,49 +722,84 @@ export function StudioWorkspace({ connected, sheetUrl, onStepChange, onSheetUrl 
             />
 
             <div className="space-y-4 rounded-2xl border border-violet-500/20 bg-gradient-to-br from-violet-500/5 via-rose-500/5 to-amber-500/5 p-5">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <Languages className="h-4 w-4 text-violet-400" />
-                  <p className="font-medium">Translate into</p>
-                  <Badge variant="secondary">{selectedLanguages.length} selected</Badge>
-                </div>
-                <Button type="button" variant="outline" size="sm" onClick={toggleSelectAll}>
-                  {allSelected ? "Deselect all" : "Select all languages"}
+              <label className="flex cursor-pointer items-center gap-3 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  className="accent-violet-500"
+                  checked={wantTranslation}
+                  onChange={(e) => {
+                    setWantTranslation(e.target.checked);
+                    if (!e.target.checked) setSelectedLanguages([]);
+                  }}
+                />
+                Also translate into other languages before saving
+              </label>
+
+              {wantTranslation && (
+                <>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <Languages className="h-4 w-4 text-violet-400" />
+                      <p className="font-medium">Translate into</p>
+                      <Badge variant="secondary">{selectedLanguages.length} selected</Badge>
+                    </div>
+                    <Button type="button" variant="outline" size="sm" onClick={toggleSelectAll}>
+                      {allSelected ? "Deselect all" : "Select all languages"}
+                    </Button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                    {availableTargets.map((lang) => {
+                      const checked = selectedLanguages.includes(lang.code);
+                      return (
+                        <label
+                          key={lang.code}
+                          className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors ${
+                            checked
+                              ? "border-cyan-500/40 bg-cyan-500/10 text-foreground"
+                              : "border-border/60 bg-surface-muted/30 text-muted-foreground hover:border-violet-500/30"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            className="accent-cyan-500"
+                            checked={checked}
+                            onChange={() => toggleLanguage(lang.code)}
+                          />
+                          {lang.name}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <Button
+                  onClick={() => void runSavePipeline(false)}
+                  disabled={processing}
+                  variant="secondary"
+                  className="sm:flex-1"
+                >
+                  <FileText className="h-4 w-4" />
+                  Save to Google Docs + Sheet
                 </Button>
+                {wantTranslation && (
+                  <Button
+                    onClick={() => void runSavePipeline(true)}
+                    disabled={processing || selectedLanguages.length === 0}
+                    className="bg-gradient-to-r from-violet-500 via-fuchsia-500 to-rose-500 hover:from-violet-400 hover:via-fuchsia-400 hover:to-rose-400 sm:flex-1"
+                  >
+                    <Languages className="h-4 w-4" />
+                    Translate & save
+                  </Button>
+                )}
               </div>
-
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
-                {availableTargets.map((lang) => {
-                  const checked = selectedLanguages.includes(lang.code);
-                  return (
-                    <label
-                      key={lang.code}
-                      className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-sm transition-colors ${
-                        checked
-                          ? "border-cyan-500/40 bg-cyan-500/10 text-foreground"
-                          : "border-border/60 bg-surface-muted/30 text-muted-foreground hover:border-violet-500/30"
-                      }`}
-                    >
-                      <input
-                        type="checkbox"
-                        className="accent-cyan-500"
-                        checked={checked}
-                        onChange={() => toggleLanguage(lang.code)}
-                      />
-                      {lang.name}
-                    </label>
-                  );
-                })}
-              </div>
-
-              <Button
-                onClick={() => void runTranslateAndSave()}
-                disabled={processing || selectedLanguages.length === 0}
-                className="w-full bg-gradient-to-r from-violet-500 via-fuchsia-500 to-rose-500 hover:from-violet-400 hover:via-fuchsia-400 hover:to-rose-400 sm:w-auto"
-              >
-                <Languages className="h-4 w-4" />
-                Translate & save to Google Docs + Sheet
-              </Button>
+              <p className="text-xs text-muted-foreground">
+                {wantTranslation
+                  ? "One Google Doc: original language first, then each translation on its own page with a language heading."
+                  : "Saves the detected-language transcript only — no translation step."}
+              </p>
             </div>
           </CardContent>
         </Card>

@@ -57,6 +57,7 @@ def _transcribe_faster_whisper(
     audio_path: str,
     language: Optional[str],
     on_progress: Optional[Callable[[str, float], None]] = None,
+    duration_hint: float = 0.0,
 ) -> dict:
     from faster_whisper import WhisperModel
 
@@ -80,7 +81,11 @@ def _transcribe_faster_whisper(
         word_timestamps=True,
     )
 
-    total_duration = float(info.duration or 0)
+    total_duration = float(duration_hint or info.duration or 0)
+    if total_duration <= 0:
+        total_duration = float(info.duration or 0)
+
+    max_end_seen = 0.0
     if on_progress:
         if total_duration > 0:
             on_progress(
@@ -110,10 +115,11 @@ def _transcribe_faster_whisper(
             }
         )
         if on_progress and total_duration > 0:
-            ratio = min(1.0, seg.end / total_duration)
+            max_end_seen = max(max_end_seen, float(seg.end))
+            ratio = min(1.0, max_end_seen / total_duration)
             pct = 0.10 + ratio * 0.88
             on_progress(
-                f"Transcribing {_format_progress_time(seg.end)} / {_format_progress_time(total_duration)}",
+                f"Transcribing {_format_progress_time(max_end_seen)} / {_format_progress_time(total_duration)}",
                 pct,
             )
 
@@ -201,10 +207,14 @@ def transcribe_source(
                 raise VideoError(f"OpenAI transcription failed: {e}") from e
             if on_progress:
                 on_progress("Retrying with local Whisper model", 0.08)
-            result = _transcribe_faster_whisper(audio_path, language, on_progress)
+            result = _transcribe_faster_whisper(
+                audio_path, language, on_progress, duration_hint=duration_hint
+            )
     else:
         try:
-            result = _transcribe_faster_whisper(audio_path, language, on_progress)
+            result = _transcribe_faster_whisper(
+                audio_path, language, on_progress, duration_hint=duration_hint
+            )
         except Exception as e:
             if settings.openai_api_key.strip():
                 if on_progress:
