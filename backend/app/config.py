@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     whisper_model: str = "medium"
     whisper_engine: str = "auto"  # auto | openai | local — auto uses OpenAI if key set
     whisper_cpu_threads: int = 0  # 0 = auto (all logical CPUs minus one)
-    whisper_num_workers: int = 1  # parallel decode workers inside faster-whisper
+    whisper_num_workers: int = 0  # 0 = auto (parallel decode workers, up to 4)
     translate_workers: int = 4  # parallel language translations in pipeline finish
     upload_chunk_size: int = 8 * 1024 * 1024  # 8MB chunks for parallel uploads
     ffmpeg_location: str = ""

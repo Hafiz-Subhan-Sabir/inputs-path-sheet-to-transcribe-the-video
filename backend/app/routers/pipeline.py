@@ -55,16 +55,20 @@ def _translation_targets(
     source_language: str,
     selected_codes: Optional[list[str]] = None,
 ) -> list[tuple[str, str]]:
+    """Return only explicitly selected languages. Empty list = no translation."""
+    if not selected_codes:
+        return []
+
     source_norm = _normalize_lang(source_language)
     targets: list[tuple[str, str]] = []
     seen: set[str] = set()
-    selected_norm = {_normalize_lang(c) for c in (selected_codes or [])}
+    selected_norm = {_normalize_lang(c) for c in selected_codes}
 
     for code, name in YOUTUBE_POPULAR_LANGUAGES:
         norm = _normalize_lang(code)
         if norm == source_norm or norm in seen:
             continue
-        if selected_norm and norm not in selected_norm:
+        if norm not in selected_norm:
             continue
         seen.add(norm)
         targets.append((code, name))

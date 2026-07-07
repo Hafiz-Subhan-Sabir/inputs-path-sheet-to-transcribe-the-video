@@ -51,16 +51,20 @@ export default function Dashboard() {
 
   return (
     <div className="relative min-h-screen overflow-x-hidden">
-      <div className="pointer-events-none fixed inset-0 grid-overlay opacity-40" />
-      <div className="pointer-events-none fixed -left-32 top-20 h-72 w-72 animate-float-orb rounded-full bg-cyan-500/10 blur-3xl" />
-      <div className="pointer-events-none fixed -right-24 bottom-20 h-80 w-80 animate-float-orb rounded-full bg-violet-500/10 blur-3xl animation-delay-300" />
-      <div className="pointer-events-none fixed left-1/3 top-1/2 h-64 w-64 animate-float-orb rounded-full bg-emerald-500/8 blur-3xl animation-delay-500" />
-      <div className="pointer-events-none fixed right-1/4 top-1/3 h-48 w-48 animate-float-orb rounded-full bg-rose-500/8 blur-3xl animation-delay-200" />
+      <div className="pointer-events-none fixed inset-0 grid-overlay" aria-hidden />
+      <div
+        className="pointer-events-none fixed inset-0 dark:opacity-100 opacity-0"
+        aria-hidden
+        style={{
+          background:
+            "radial-gradient(600px circle at 15% 20%, rgba(34,211,238,0.08), transparent 50%), radial-gradient(500px circle at 85% 80%, rgba(192,132,252,0.07), transparent 50%)",
+        }}
+      />
 
       <div className="relative mx-auto flex min-h-screen w-[90vw] max-w-[90vw] flex-col px-4 py-6 sm:px-6 lg:py-10">
         <header className="animate-fade-in-up mb-8 flex flex-wrap items-start justify-between gap-6 border-b border-border/60 pb-8">
           <div className="max-w-3xl space-y-4">
-            <div className="inline-flex items-center gap-2 rounded-full border border-cyan-500/25 bg-cyan-500/5 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-cyan-600 shadow-glow-sm backdrop-blur-sm dark:text-cyan-400">
+            <div className="inline-flex items-center gap-2 rounded-full border border-cyan-500/30 bg-gradient-to-r from-cyan-500/10 via-violet-500/10 to-emerald-500/10 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-cyan-600 shadow-glow-sm backdrop-blur-sm dark:border-cyan-400/30 dark:from-cyan-500/15 dark:via-fuchsia-500/10 dark:to-amber-500/10 dark:text-cyan-300">
               <Sparkles className="h-3 w-3 animate-pulse-glow" />
               AI Transcript Studio
             </div>

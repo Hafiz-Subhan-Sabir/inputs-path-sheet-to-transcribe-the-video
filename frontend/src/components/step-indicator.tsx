@@ -14,7 +14,7 @@ export function StepIndicator({ current }: { current: PipelineStep }) {
       <div className="relative">
         <div className="absolute left-0 right-0 top-1/2 hidden h-0.5 -translate-y-1/2 bg-border/40 sm:block" />
         <div
-          className="absolute left-0 top-1/2 hidden h-0.5 -translate-y-1/2 bg-gradient-to-r from-cyan-500 via-emerald-400 to-violet-500 transition-all duration-700 ease-out sm:block"
+          className="absolute left-0 top-1/2 hidden h-0.5 -translate-y-1/2 bg-gradient-to-r from-cyan-500 via-fuchsia-400 to-amber-400 transition-[width] duration-700 ease-out sm:block"
           style={{ width: `${progressPct}%` }}
         />
         <div className="relative flex flex-wrap items-center justify-between gap-2">
@@ -25,21 +25,21 @@ export function StepIndicator({ current }: { current: PipelineStep }) {
               <div
                 key={step.id}
                 className={cn(
-                  "flex items-center gap-2 rounded-full border px-3 py-2 text-xs font-medium transition-all duration-500 sm:px-4 sm:text-sm",
+                  "flex items-center gap-2 rounded-full border px-3 py-2 text-xs font-medium transition-colors duration-300 sm:px-4 sm:text-sm",
                   done &&
-                    "border-cyan-500/30 bg-cyan-500/10 text-cyan-700 shadow-glow-sm dark:text-cyan-300",
+                    "border-cyan-500/35 bg-gradient-to-r from-cyan-500/15 to-emerald-500/10 text-cyan-700 shadow-glow-sm dark:border-cyan-400/40 dark:from-cyan-500/20 dark:to-emerald-500/15 dark:text-cyan-200",
                   active &&
-                    "animate-border-glow scale-105 border-cyan-400/50 bg-gradient-to-r from-cyan-500/25 via-emerald-500/15 to-violet-500/25 text-foreground shadow-glow",
+                    "border-fuchsia-400/40 bg-gradient-to-r from-cyan-500/20 via-fuchsia-500/15 to-amber-500/15 text-foreground shadow-glow dark:ring-1 dark:ring-fuchsia-400/20",
                   !done &&
                     !active &&
-                    "border-border/60 bg-surface-muted/50 text-muted-foreground"
+                    "border-border/60 bg-surface-muted/50 text-muted-foreground dark:border-slate-600/30"
                 )}
               >
                 <span
                   className={cn(
-                    "flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold transition-transform duration-500",
-                    done && "bg-cyan-500 text-white",
-                    active && "animate-pulse-glow bg-gradient-to-br from-cyan-400 to-violet-500 text-white",
+                    "flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold transition-colors duration-300",
+                    done && "bg-gradient-to-br from-cyan-500 to-emerald-500 text-white",
+                    active && "bg-gradient-to-br from-cyan-400 via-fuchsia-500 to-amber-400 text-white",
                     !done && !active && "bg-border/80 text-muted-foreground"
                   )}
                 >

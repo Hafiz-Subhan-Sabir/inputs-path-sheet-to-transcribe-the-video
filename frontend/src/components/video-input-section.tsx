@@ -14,7 +14,7 @@ import { toast } from "@/hooks/use-toast";
 import { api, waitForJob } from "@/lib/api";
 import { detectSourceClient } from "@/lib/detect-source";
 import { LANGUAGES, TARGET_LANGUAGES } from "@/lib/languages";
-import type { PipelineStep, PrefetchStatusResponse, SourceType } from "@/lib/types";
+import type { PipelineStep, PrefetchStatusResponse, SourceType, TranscribeResponse } from "@/lib/types";
 import { countWords, formatDuration } from "@/lib/utils";
 import { CheckCircle2, Copy, FileUp, Loader2, Zap } from "lucide-react";
 
@@ -271,7 +271,7 @@ export function VideoInputSection({ onStepChange, onTranscriptReady }: VideoInpu
           throw new Error("Transcription finished without a result");
         }
 
-        applyTranscriptResult(finalStatus.result, detection.normalized, finalType);
+        applyTranscriptResult(finalStatus.result as TranscribeResponse, detection.normalized, finalType);
       }
     } catch (err) {
       toast({

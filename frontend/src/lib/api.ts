@@ -149,6 +149,9 @@ export const api = {
       body: JSON.stringify({ filename }),
     }),
 
+  warmupTranscribe: () =>
+    apiFetch<{ status: string }>("/api/transcribe/warmup", { method: "POST" }),
+
   uploadFile: async (file: File, onProgress?: (progress: number) => void): Promise<UploadResponse> => {
     const init = await apiFetch<{ upload_id: string; chunk_size: number }>("/api/upload/init", {
       method: "POST",
@@ -248,8 +251,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     });
-    const job = await waitForJob(start.job_id, onUpdate ?? (() => {}), 2000, 30 * 60 * 1000);
+    await waitForJob(start.job_id, onUpdate ?? (() => {}), 2000, 30 * 60 * 1000);
     const full = await api.jobStatus(start.job_id, true);
+    if (!full.result) {
+      throw new Error("Pipeline finished but no result was returned.");
+    }
     return full.result as import("./types").AutoPipelineResponse;
   },
 };

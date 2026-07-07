@@ -13,18 +13,45 @@ export function normalizeProgress(value: number): number {
   return Math.max(0, Math.min(1, n));
 }
 
+const SETUP_END = 0.12;
+const TRANSCRIBE_SPAN = 0.85;
+
 /**
- * Derive transcription % from the step label when available
- * (e.g. "Transcribing 4:15 / 1:58:49" → ~3.5%, not a stale 55%).
+ * Map backend progress + step label to a 0–100% display value.
+ * Setup/model load stays 0–12%; transcription follows video time from 12–97%.
  */
 export function transcribeProgressFromStep(step: string, backendProgress: number): number {
-  const match = step.match(/Transcribing (\d+:\d{2}(?::\d{2})?) \/ (\d+:\d{2}(?::\d{2})?)/);
-  if (!match) return normalizeProgress(backendProgress);
+  const p = normalizeProgress(backendProgress);
+  const lower = step.toLowerCase();
 
-  const current = parseTimeLabel(match[1]);
-  const total = parseTimeLabel(match[2]);
-  if (current == null || total == null || total <= 0) return normalizeProgress(backendProgress);
+  const timeMatch = step.match(/Transcribing (\d+:\d{2}(?::\d{2})?) \/ (\d+:\d{2}(?::\d{2})?)/);
+  if (timeMatch) {
+    const current = parseTimeLabel(timeMatch[1]);
+    const total = parseTimeLabel(timeMatch[2]);
+    if (current != null && total != null && total > 0) {
+      const ratio = Math.min(1, current / total);
+      return Math.min(0.97, SETUP_END + ratio * TRANSCRIBE_SPAN);
+    }
+  }
 
-  const ratio = Math.min(1, current / total);
-  return Math.max(0.02, Math.min(0.98, 0.1 + ratio * 0.88));
+  if (
+    lower.includes("preparing") ||
+    lower.includes("downloading") ||
+    lower.includes("starting") ||
+    lower.includes("loading whisper") ||
+    lower.includes("whisper ready") ||
+    lower.includes("retrying") ||
+    lower.includes("transcribing with")
+  ) {
+    if (lower.includes("loading whisper") && !lower.includes("ready")) {
+      return Math.min(0.08, p * 0.5);
+    }
+    return Math.min(0.05, p * 0.3);
+  }
+
+  if (lower.includes("finalizing")) {
+    return 0.99;
+  }
+
+  return p;
 }

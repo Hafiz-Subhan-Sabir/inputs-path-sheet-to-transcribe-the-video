@@ -12,7 +12,7 @@ REGISTRY_HEADERS = [
     "Created At",
 ]
 
-# (code, display name) — top languages by YouTube global audience
+# (code, display name) — languages available for user selection
 YOUTUBE_POPULAR_LANGUAGES: list[tuple[str, str]] = [
     ("en", "English"),
     ("es", "Spanish"),
@@ -32,4 +32,29 @@ YOUTUBE_POPULAR_LANGUAGES: list[tuple[str, str]] = [
     ("ur", "Urdu"),
     ("tl", "Filipino"),
     ("zh-CN", "Chinese (Simplified)"),
+    ("zh-TW", "Chinese (Traditional)"),
+    ("pl", "Polish"),
+    ("nl", "Dutch"),
+    ("th", "Thai"),
+    ("fa", "Persian"),
+    ("ms", "Malay"),
+    ("ta", "Tamil"),
+    ("te", "Telugu"),
+    ("uk", "Ukrainian"),
+    ("el", "Greek"),
+    ("he", "Hebrew"),
+    ("sv", "Swedish"),
+    ("ro", "Romanian"),
+    ("cs", "Czech"),
+    ("hu", "Hungarian"),
+    ("pa", "Punjabi"),
+    ("mr", "Marathi"),
+    ("gu", "Gujarati"),
+    ("kn", "Kannada"),
+    ("ml", "Malayalam"),
+    ("sw", "Swahili"),
+    ("af", "Afrikaans"),
+    ("no", "Norwegian"),
+    ("da", "Danish"),
+    ("fi", "Finnish"),
 ]

@@ -56,12 +56,12 @@ export function ProgressBar({
       <div className="relative h-3 overflow-hidden rounded-full bg-surface-muted ring-1 ring-border/60">
         {indeterminate ? (
           <div
-            className="absolute inset-y-0 left-0 w-1/3 rounded-full bg-gradient-to-r from-cyan-500 via-emerald-400 to-violet-500 shadow-glow-sm"
+            className="absolute inset-y-0 left-0 w-1/3 rounded-full bg-gradient-to-r from-cyan-500 via-fuchsia-400 to-amber-400 shadow-glow-sm"
             style={{ animation: "slide-indeterminate 1.8s ease-in-out infinite" }}
           />
         ) : (
           <div
-            className="relative h-full rounded-full bg-gradient-to-r from-cyan-500 via-emerald-400 to-violet-500 shadow-glow-sm transition-[width] duration-700 ease-out"
+            className="relative h-full rounded-full bg-gradient-to-r from-cyan-500 via-fuchsia-400 to-amber-400 shadow-glow-sm transition-[width] duration-700 ease-out"
             style={{ width: `${pct}%` }}
           >
             <div className="absolute inset-0 overflow-hidden rounded-full">

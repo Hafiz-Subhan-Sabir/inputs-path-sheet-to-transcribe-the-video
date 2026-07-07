@@ -1,10 +1,25 @@
-import os
 import re
 from typing import Callable, Optional
 
 from app.config import get_settings
 from app.models.schemas import TranscriptSegment
 from app.services.video import VideoError, download_audio_from_url, prepare_local_audio
+from app.services.whisper_model import (
+    _resolve_cpu_threads,
+    _resolve_num_workers,
+    get_whisper_model,
+    is_whisper_ready,
+    preload_whisper_model,
+)
+
+# Progress bands: setup 0–12%, transcription 12–97%, finalize 99%
+_PROGRESS_SETUP_END = 0.12
+_PROGRESS_TRANSCRIBE_SPAN = 0.85
+
+
+def schedule_whisper_preload() -> None:
+    """Warm Whisper model in a background thread."""
+    preload_whisper_model()
 
 
 def _format_timestamp(seconds: float) -> str:
@@ -45,40 +60,42 @@ def _format_progress_time(seconds: float) -> str:
     return f"{m}:{s:02d}"
 
 
-def _resolve_cpu_threads() -> int:
-    settings = get_settings()
-    if settings.whisper_cpu_threads > 0:
-        return settings.whisper_cpu_threads
-    cores = os.cpu_count() or 4
-    return max(2, cores - 1)
-
-
 def _transcribe_faster_whisper(
     audio_path: str,
     language: Optional[str],
     on_progress: Optional[Callable[[str, float], None]] = None,
     duration_hint: float = 0.0,
 ) -> dict:
-    from faster_whisper import WhisperModel
-
     settings = get_settings()
     cpu_threads = _resolve_cpu_threads()
-    if on_progress:
-        on_progress(f"Loading Whisper model ({settings.whisper_model}, {cpu_threads} CPU threads)…", 0.08)
+    num_workers = _resolve_num_workers()
 
-    model = WhisperModel(
-        settings.whisper_model,
-        device="cpu",
-        compute_type="int8",
-        cpu_threads=cpu_threads,
-        num_workers=max(1, settings.whisper_num_workers),
-    )
+    if on_progress:
+        if is_whisper_ready():
+            on_progress(
+                f"Whisper ready ({settings.whisper_model}, {cpu_threads} threads × {num_workers} workers)",
+                0.10,
+            )
+        else:
+            on_progress(
+                f"Loading Whisper model ({settings.whisper_model}, {cpu_threads} threads × {num_workers} workers)…",
+                0.05,
+            )
+
+    model = get_whisper_model()
+
+    if on_progress:
+        on_progress(
+            f"Transcribing with {cpu_threads} CPU threads, {num_workers} parallel workers…",
+            0.11,
+        )
 
     segments_iter, info = model.transcribe(
         audio_path,
         language=None if not language or language == "auto" else language,
         vad_filter=True,
         word_timestamps=True,
+        beam_size=1,
     )
 
     total_duration = float(duration_hint or info.duration or 0)
@@ -90,10 +107,10 @@ def _transcribe_faster_whisper(
         if total_duration > 0:
             on_progress(
                 f"Transcribing 0:00 / {_format_progress_time(total_duration)}",
-                0.10,
+                _PROGRESS_SETUP_END,
             )
         else:
-            on_progress("Transcribing audio…", 0.10)
+            on_progress("Transcribing audio…", _PROGRESS_SETUP_END)
     segments: list[dict] = []
     confidences: list[float] = []
     for seg in segments_iter:
@@ -117,7 +134,7 @@ def _transcribe_faster_whisper(
         if on_progress and total_duration > 0:
             max_end_seen = max(max_end_seen, float(seg.end))
             ratio = min(1.0, max_end_seen / total_duration)
-            pct = 0.10 + ratio * 0.88
+            pct = _PROGRESS_SETUP_END + ratio * _PROGRESS_TRANSCRIBE_SPAN
             on_progress(
                 f"Transcribing {_format_progress_time(max_end_seen)} / {_format_progress_time(total_duration)}",
                 pct,
@@ -179,22 +196,22 @@ def transcribe_source(
         audio_path = prepared_audio_path
         duration_hint = prepared_duration or 0.0
         if on_progress:
-            on_progress("Using prepared audio", 0.05)
+            on_progress("Using prepared audio", 0.02)
     elif upload_path:
         if on_progress:
-            on_progress("Preparing local audio", 0.03)
+            on_progress("Preparing local audio", 0.01)
         audio_path, duration_hint = prepare_local_audio(upload_path)
     elif source_type == "online":
         if on_progress:
-            on_progress("Downloading/preparing audio", 0.03)
+            on_progress("Downloading/preparing audio", 0.01)
         audio_path, duration_hint = download_audio_from_url(source)
     else:
         if on_progress:
-            on_progress("Preparing local audio", 0.03)
+            on_progress("Preparing local audio", 0.01)
         audio_path, duration_hint = prepare_local_audio(source)
 
     if on_progress:
-        on_progress("Starting transcription engine", 0.06)
+        on_progress("Starting transcription engine", 0.03)
 
     settings = get_settings()
     engine = settings.whisper_engine.lower()
@@ -206,7 +223,7 @@ def transcribe_source(
             if engine == "openai":
                 raise VideoError(f"OpenAI transcription failed: {e}") from e
             if on_progress:
-                on_progress("Retrying with local Whisper model", 0.08)
+                on_progress("Retrying with local Whisper model", 0.04)
             result = _transcribe_faster_whisper(
                 audio_path, language, on_progress, duration_hint=duration_hint
             )

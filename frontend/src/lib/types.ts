@@ -55,7 +55,7 @@ export interface JobStatusResponse {
   status: "pending" | "running" | "completed" | "failed";
   step: string;
   progress: number;
-  result?: TranscribeResponse | null;
+  result?: TranscribeResponse | AutoPipelineResponse | null;
   error?: string | null;
 }
 

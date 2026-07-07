@@ -23,6 +23,9 @@ const config: Config = {
         ring: "var(--ring)",
         "surface-muted": "var(--surface-muted)",
         gold: "var(--gold)",
+        "accent-tertiary": "var(--accent-tertiary)",
+        "accent-warm": "var(--accent-warm)",
+        "accent-rose": "var(--accent-rose)",
       },
       boxShadow: {
         glow: "0 0 40px -10px var(--glow)",

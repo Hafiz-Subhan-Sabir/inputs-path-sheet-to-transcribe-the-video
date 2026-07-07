@@ -51,25 +51,50 @@ def _append_text(docs_service, doc_id: str, text: str) -> int:
     return written
 
 
-def _apply_title_heading(docs_service, doc_id: str, title: str) -> None:
-    title = _sanitize_docs_text(title)
+def _apply_heading(
+    docs_service,
+    doc_id: str,
+    text: str,
+    *,
+    style: str = "HEADING_1",
+    bold: bool = True,
+) -> int:
+    """Insert a bold heading paragraph; returns end index after heading."""
+    text = _sanitize_docs_text(text.strip())
+    if not text:
+        return _append_index(docs_service.documents().get(documentId=doc_id).execute())
+
     doc = docs_service.documents().get(documentId=doc_id).execute()
-    index = _append_index(doc)
-    docs_service.documents().batchUpdate(
-        documentId=doc_id,
-        body={
-            "requests": [
-                {"insertText": {"location": {"index": index}, "text": f"{title}\n\n"}},
-                {
-                    "updateParagraphStyle": {
-                        "range": {"startIndex": index, "endIndex": index + len(title)},
-                        "paragraphStyle": {"namedStyleType": "HEADING_1"},
-                        "fields": "namedStyleType",
-                    }
-                },
-            ]
+    start = _append_index(doc)
+    end = start + len(text)
+
+    requests: list[dict] = [
+        {"insertText": {"location": {"index": start}, "text": f"{text}\n\n"}},
+        {
+            "updateParagraphStyle": {
+                "range": {"startIndex": start, "endIndex": end},
+                "paragraphStyle": {"namedStyleType": style},
+                "fields": "namedStyleType",
+            }
         },
-    ).execute()
+    ]
+    if bold:
+        requests.append(
+            {
+                "updateTextStyle": {
+                    "range": {"startIndex": start, "endIndex": end},
+                    "textStyle": {"bold": True},
+                    "fields": "bold",
+                }
+            }
+        )
+
+    docs_service.documents().batchUpdate(documentId=doc_id, body={"requests": requests}).execute()
+    return end + 2
+
+
+def _apply_title_heading(docs_service, doc_id: str, title: str) -> None:
+    _apply_heading(docs_service, doc_id, title, style="HEADING_1", bold=True)
 
 
 def _move_to_folder(drive_service, doc_id: str, folder_id: Optional[str]) -> None:
@@ -105,32 +130,14 @@ def _append_language_section(
     text: str,
     *,
     new_page: bool = True,
+    heading_style: str = "HEADING_1",
 ) -> int:
-    """Append a language heading + transcript; returns characters written."""
+    """Append a bold language heading + transcript on a new page."""
     if new_page:
         _insert_page_break(docs_service, doc_id)
-    heading = f"\n{lang_name}\n\n"
-    written = _append_text(docs_service, doc_id, heading)
-    doc = docs_service.documents().get(documentId=doc_id).execute()
-    index = _append_index(doc) - len(text) - 2
-    if index > 1:
-        docs_service.documents().batchUpdate(
-            documentId=doc_id,
-            body={
-                "requests": [
-                    {
-                        "updateParagraphStyle": {
-                            "range": {
-                                "startIndex": max(1, index - len(lang_name) - 1),
-                                "endIndex": max(2, index - 1),
-                            },
-                            "paragraphStyle": {"namedStyleType": "HEADING_2"},
-                            "fields": "namedStyleType",
-                        }
-                    }
-                ]
-            },
-        ).execute()
+    written = 0
+    _apply_heading(docs_service, doc_id, lang_name, style=heading_style, bold=True)
+    written += len(lang_name) + 2
     written += _append_text(docs_service, doc_id, text)
     return written
 
@@ -168,9 +175,10 @@ def create_google_doc(
     )
     if notes:
         metadata += f"Notes: {notes}\n"
-    metadata += "\n--- Transcript ---\n\n"
+    metadata += "\n"
 
     _append_text(docs_service, doc_id, metadata)
+    _apply_heading(docs_service, doc_id, language, style="HEADING_2", bold=True)
     _append_text(docs_service, doc_id, transcript)
 
     _move_to_folder(drive_service, doc_id, folder_id)
@@ -280,8 +288,8 @@ def create_google_doc_multilingual(
     folder_id: Optional[str] = None,
 ) -> tuple[str, str]:
     """
-    Create Google Doc(s) for original + translations.
-    Long videos may exceed one Doc's size limit — translations spill into linked sibling docs.
+    Create a single Google Doc with original transcript + all translations.
+    Each language gets its own page with a bold heading.
     """
     creds = get_credentials()
     if not creds:
@@ -293,43 +301,44 @@ def create_google_doc_multilingual(
     doc_id = _create_empty_doc(docs_service, title)
     _apply_title_heading(docs_service, doc_id, title)
 
+    lang_list = [source_language] + list(translations.keys())
+    languages_line = ", ".join(lang_list)
+
     header = (
         f"Date: {date}\n"
         f"Time: {time}\n"
         f"Source: {source_video}\n"
-        f"Language: {source_language}\n"
+        f"Original language: {source_language}\n"
+        f"Languages in this document: {languages_line}\n"
     )
     if notes:
         header += f"Notes: {notes}\n"
 
-    used = _append_text(docs_service, doc_id, f"{header}\n{source_language}\n\n")
+    _append_text(docs_service, doc_id, f"{header}\n")
+    used = len(header) + 2
+
+    # Original transcript
+    _apply_heading(docs_service, doc_id, f"Original — {source_language}", style="HEADING_1", bold=True)
+    used += len(source_language) + 20
     used += _append_text(docs_service, doc_id, transcript)
 
-    translation_links: list[str] = []
-
+    # All translations in the same document
     for lang_name, text in translations.items():
-        section_len = len(text) + len(lang_name) + 32
-        if used + section_len < GOOGLE_DOC_CHAR_LIMIT:
-            used += _append_language_section(docs_service, doc_id, lang_name, text, new_page=True)
-            continue
-
-        # Spill into a dedicated doc for this language (avoids 400 precondition / size errors).
-        child_title = f"{title} — {lang_name}"
-        child_id = _create_empty_doc(docs_service, child_title)
-        _apply_title_heading(docs_service, child_id, child_title)
-        child_header = f"Translation of: {title}\nSource language: {source_language}\n\n"
-        _append_text(docs_service, child_id, child_header)
-        _append_text(docs_service, child_id, text)
-        _move_to_folder(drive_service, child_id, folder_id)
-        child_url = f"https://docs.google.com/document/d/{child_id}/edit"
-        translation_links.append(f"{lang_name}: {child_url}")
-
-    if translation_links:
-        link_block = "\n".join(translation_links)
-        _append_text(
+        remaining = GOOGLE_DOC_CHAR_LIMIT - used
+        section_text = text
+        if remaining < len(text) + len(lang_name) + 64:
+            max_chars = max(0, remaining - 200)
+            section_text = (
+                text[:max_chars]
+                + "\n\n[Section truncated — Google Doc size limit. Original full text is in the app.]"
+            )
+        used += _append_language_section(
             docs_service,
             doc_id,
-            f"\n\n--- Additional translations (separate docs) ---\n\n{link_block}\n",
+            lang_name,
+            section_text,
+            new_page=True,
+            heading_style="HEADING_1",
         )
 
     _move_to_folder(drive_service, doc_id, folder_id)

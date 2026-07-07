@@ -1,15 +1,13 @@
 "use client";
 
-import { useToast } from "@/hooks/use-toast";
+import { useToast, TOAST_DEFAULT_DURATION } from "@/hooks/use-toast";
 import { Toast, ToastClose, ToastDescription, ToastProvider, ToastTitle, ToastViewport } from "@/components/ui/toast";
-
-const TOAST_DURATION_MS = 5000;
 
 export function Toaster() {
   const { toasts, dismiss } = useToast();
 
   return (
-    <ToastProvider duration={TOAST_DURATION_MS}>
+    <ToastProvider duration={TOAST_DEFAULT_DURATION}>
       {toasts.map(({ id, title, description, action, variant, open, ...props }) => (
         <Toast
           key={id}

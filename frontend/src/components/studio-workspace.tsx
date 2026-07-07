@@ -11,7 +11,7 @@ import { ProgressBar } from "@/components/progress-bar";
 import { toast } from "@/hooks/use-toast";
 import { api, waitForJob } from "@/lib/api";
 import { detectSourceClient } from "@/lib/detect-source";
-import type { AutoPipelineResponse, PipelineStep, PrefetchStatusResponse, SourceType } from "@/lib/types";
+import type { AutoPipelineResponse, PipelineStep, PrefetchStatusResponse, SourceType, TranscribeResponse } from "@/lib/types";
 import {
   normalizeLangCode,
   YOUTUBE_POPULAR_LANGUAGES,
@@ -147,12 +147,22 @@ export function StudioWorkspace({ connected, sheetUrl, onStepChange, onSheetUrl 
     [startBackgroundPrepare]
   );
 
+  const warmupRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const scheduleWarmup = useCallback(() => {
+    if (warmupRef.current) clearTimeout(warmupRef.current);
+    warmupRef.current = setTimeout(() => {
+      void api.warmupTranscribe().catch(() => {});
+    }, 400);
+  }, []);
+
   const runDetection = useCallback(
     (value: string) => {
       const result = detectSourceClient(value);
       if (result.valid && result.type) {
         setSourceType(result.type);
         setDetectionMessage(null);
+        scheduleWarmup();
         if (result.type === "online") {
           if (debounceRef.current) clearTimeout(debounceRef.current);
           debounceRef.current = setTimeout(() => fetchPreview(result.normalized), 600);
@@ -170,7 +180,7 @@ export function StudioWorkspace({ connected, sheetUrl, onStepChange, onSheetUrl 
       }
       return result;
     },
-    [fetchPreview, stopPrefetchPoll]
+    [fetchPreview, stopPrefetchPoll, scheduleWarmup]
   );
 
   const runTranscription = useCallback(
@@ -184,7 +194,7 @@ export function StudioWorkspace({ connected, sheetUrl, onStepChange, onSheetUrl 
       onStepChange("transcript");
       setProgressPhase("transcript");
       setStatusStep("Preparing…");
-      setProgress(0.02);
+      setProgress(0);
 
       try {
         const detection = await api.detectSource(normalizedSource);
@@ -214,10 +224,11 @@ export function StudioWorkspace({ connected, sheetUrl, onStepChange, onSheetUrl 
           throw new Error("Transcription completed without a result");
         }
 
+        const transcribeResult = job.result as TranscribeResponse;
         const review: TranscriptReview = {
-          transcript: job.result.transcript,
-          detected_language: job.result.language,
-          duration: job.result.duration,
+          transcript: transcribeResult.transcript,
+          detected_language: transcribeResult.language,
+          duration: transcribeResult.duration,
           source: detection.normalized,
           title: title || preview?.title,
           upload_filename: uploadedFilename ?? undefined,
@@ -266,7 +277,7 @@ export function StudioWorkspace({ connected, sheetUrl, onStepChange, onSheetUrl 
       processingRef.current = true;
       setProcessing(true);
       setProgressIndeterminate(false);
-      setProgress(0.02);
+      setProgress(0);
       onStepChange(translate ? "translate" : "save");
       setProgressPhase(translate ? "translate" : "save");
       setStatusStep(
@@ -351,6 +362,7 @@ export function StudioWorkspace({ connected, sheetUrl, onStepChange, onSheetUrl 
   useEffect(() => {
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
+      if (warmupRef.current) clearTimeout(warmupRef.current);
       stopPrefetchPoll();
     };
   }, [stopPrefetchPoll]);
@@ -457,7 +469,7 @@ export function StudioWorkspace({ connected, sheetUrl, onStepChange, onSheetUrl 
         return;
       }
 
-      if (found?.matches.length > 1) {
+      if (found && found.matches.length > 1) {
         setPathCandidates(found.matches);
         setSource(file.name);
         toast({
@@ -748,7 +760,7 @@ export function StudioWorkspace({ connected, sheetUrl, onStepChange, onSheetUrl 
                     </Button>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4">
+                  <div className="grid max-h-64 grid-cols-2 gap-2 overflow-y-auto sm:grid-cols-3 lg:grid-cols-4">
                     {availableTargets.map((lang) => {
                       const checked = selectedLanguages.includes(lang.code);
                       return (

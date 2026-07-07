@@ -16,7 +16,7 @@ from app.services.detect_source import validate_local_path
 from app.services.jobs import job_manager
 from app.services.prefetch import prefetch_manager
 from app.services.storage import storage
-from app.services.transcribe import transcribe_source
+from app.services.transcribe import schedule_whisper_preload, transcribe_source
 from app.services.video import VideoError
 from app.services.workers import submit_task
 
@@ -64,7 +64,7 @@ def _run_transcription(
     prefetch_cache_id: str | None,
 ) -> None:
     try:
-        job_manager.update(job_id, status="running", step="Preparing audio", progress=0.02)
+        job_manager.update(job_id, status="running", step="Preparing audio", progress=0.0)
 
         prepared_audio, prepared_duration = _resolve_prefetch(prefetch_cache_id)
 
@@ -85,6 +85,13 @@ def _run_transcription(
         job_manager.update(job_id, status="failed", error=str(e))
     except Exception as e:
         job_manager.update(job_id, status="failed", error=f"Transcription failed: {e}")
+
+
+@router.post("/transcribe/warmup")
+def transcribe_warmup():
+    """Preload Whisper model in background (call when user picks a video)."""
+    submit_task(schedule_whisper_preload)
+    return {"status": "warming"}
 
 
 @router.post("/transcribe", response_model=TranscribeResponse)
