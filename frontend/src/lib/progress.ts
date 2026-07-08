@@ -43,6 +43,9 @@ export function transcribeProgressFromStep(step: string, backendProgress: number
     lower.includes("retrying") ||
     lower.includes("transcribing with")
   ) {
+    if (lower.includes("openai") || lower.includes("still transcribing")) {
+      return Math.min(0.48, Math.max(0.15, p));
+    }
     if (lower.includes("loading whisper") && !lower.includes("ready")) {
       return Math.min(0.08, p * 0.5);
     }

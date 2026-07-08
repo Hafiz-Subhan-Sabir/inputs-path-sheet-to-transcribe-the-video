@@ -27,6 +27,8 @@ from app.services.google_integrations import (
     create_google_doc_multilingual,
     derive_video_title,
     ensure_registry_spreadsheet,
+    finalize_doc_and_sheet,
+    build_google_services,
 )
 from app.services.jobs import job_manager
 from app.services.storage import storage
@@ -174,8 +176,12 @@ def _finish_auto_pipeline(
         on_progress("Creating Google Doc…", 0.85)
 
     try:
+        docs_service, drive_service = build_google_services()
+        doc_progress = (
+            (lambda step, p: on_progress(step, p)) if on_progress else None
+        )
         if translations:
-            _, doc_url = create_google_doc_multilingual(
+            doc_id, doc_url = create_google_doc_multilingual(
                 title=resolved_title,
                 transcript=transcript,
                 translations=translations,
@@ -183,42 +189,45 @@ def _finish_auto_pipeline(
                 date=date_str,
                 time=time_str,
                 source_video=source,
-                folder_id=admin_cfg.get("docs_folder_id"),
+                folder_id=None,
+                on_progress=doc_progress,
             )
             language_label = f"{detected_language} + {len(translations)} translations"
         else:
-            _, doc_url = create_google_doc(
+            doc_id, doc_url = create_google_doc(
                 title=resolved_title,
                 transcript=transcript,
                 date=date_str,
                 time=time_str,
                 source_video=source,
                 language=detected_language,
-                folder_id=admin_cfg.get("docs_folder_id"),
+                folder_id=None,
+                on_progress=doc_progress,
             )
             language_label = detected_language
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to create Google Doc: {e}") from e
 
     sheet_logged = False
+    sheet_warning: str | None = None
     if on_progress:
         on_progress("Logging to registry sheet…", 0.95)
     try:
-        append_to_sheet(
+        sheet_url = finalize_doc_and_sheet(
+            drive_service=drive_service,
+            doc_id=doc_id,
+            folder_id=admin_cfg.get("docs_folder_id"),
             sheet_url=sheet_url,
             title=resolved_title,
             doc_url=doc_url,
             date=date_str,
             time=time_str,
             source_video=source,
-            language=language_label,
+            language_label=language_label,
         )
         sheet_logged = True
     except Exception as e:
-        raise HTTPException(
-            status_code=500,
-            detail=f"Doc created but failed to log to spreadsheet: {e}",
-        ) from e
+        sheet_warning = f"Google Doc saved, but registry sheet failed: {e}"
 
     return AutoPipelineRunResponse(
         title=resolved_title,
@@ -228,6 +237,7 @@ def _finish_auto_pipeline(
         doc_url=doc_url,
         sheet_url=sheet_url,
         sheet_logged=sheet_logged,
+        sheet_warning=sheet_warning,
         duration=duration,
     )
 

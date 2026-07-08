@@ -1,4 +1,18 @@
-"""Popular YouTube viewing languages for automatic translation."""
+"""Shared constants for The Syndicate Programs Description Generator."""
+
+OUTPUT_DOC_TITLE = "The Syndicate Programs Description"
+
+INPUT_SHEET_HEADERS = [
+    "Program Title",
+    "Video Path",
+    "Status",
+    "Error",
+]
+
+BATCH_STATUS_PENDING = "pending"
+BATCH_STATUS_PROCESSING = "processing"
+BATCH_STATUS_DONE = "done"
+BATCH_STATUS_FAILED = "failed"
 
 REGISTRY_SHEET_NAME = "videos transcripts"
 

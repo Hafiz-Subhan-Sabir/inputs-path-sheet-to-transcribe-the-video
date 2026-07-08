@@ -2,7 +2,11 @@ from fastapi import APIRouter, HTTPException
 
 from app.models.schemas import DocsCreateRequest, DocsCreateResponse, SheetsAppendRequest
 from app.services.auth import get_credentials
-from app.services.google_integrations import append_to_sheet, create_google_doc, ensure_registry_spreadsheet
+from app.services.google_integrations import (
+    append_to_registry_sheet,
+    create_google_doc,
+    ensure_registry_spreadsheet,
+)
 from app.services.storage import storage
 
 router = APIRouter(prefix="/api", tags=["google"])
@@ -44,7 +48,7 @@ def create_doc(body: DocsCreateRequest):
             sheet_warning = "Registry sheet not available — doc saved but not logged"
         else:
             try:
-                append_to_sheet(
+                sheet_url = append_to_registry_sheet(
                     sheet_url=sheet_url,
                     title=body.title,
                     doc_url=doc_url,

@@ -50,12 +50,56 @@ export interface AdminConfigStatusResponse {
   docs_folder_id?: string | null;
 }
 
+export interface BatchRow {
+  row_index: number;
+  program_title: string;
+  video_path: string;
+  status: string;
+  error?: string | null;
+}
+
+export interface BatchQueueResponse {
+  rows: BatchRow[];
+  pending_count: number;
+  processing_count?: number;
+  done_count?: number;
+  failed_count?: number;
+  total_count: number;
+  input_sheet_url?: string | null;
+  output_doc_url?: string | null;
+}
+
+export interface BatchConfigResponse {
+  input_sheet_configured: boolean;
+  input_sheet_url_masked: string;
+  output_doc_url?: string | null;
+  google_connected: boolean;
+  batch_workers?: number;
+  description_provider?: string;
+}
+
+export interface BatchRunResponse {
+  job_id: string;
+  pending_count: number;
+  batch_workers?: number;
+}
+
+export interface BatchJobResult {
+  processed: number;
+  failed: number;
+  cancelled?: number;
+  total: number;
+  workers?: number;
+  errors: Array<{ row_index: number; program_title: string; error: string }>;
+  output_doc_url?: string | null;
+}
+
 export interface JobStatusResponse {
   job_id: string;
   status: "pending" | "running" | "completed" | "failed";
   step: string;
   progress: number;
-  result?: TranscribeResponse | AutoPipelineResponse | null;
+  result?: TranscribeResponse | AutoPipelineResponse | BatchJobResult | null;
   error?: string | null;
 }
 
@@ -85,5 +129,6 @@ export interface AutoPipelineResponse {
   doc_url: string;
   sheet_url: string;
   sheet_logged: boolean;
+  sheet_warning?: string | null;
   duration: number;
 }

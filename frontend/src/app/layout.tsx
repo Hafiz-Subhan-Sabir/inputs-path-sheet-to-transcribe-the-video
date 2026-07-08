@@ -16,8 +16,8 @@ const geistMono = localFont({
 });
 
 export const metadata: Metadata = {
-  title: "Video Transcript Studio",
-  description: "Transcribe, translate, and save video transcripts to Google Docs",
+  title: "The Syndicate Programs Description Generator",
+  description: "Batch transcribe videos and generate program descriptions with Gemini",
 };
 
 export default function RootLayout({

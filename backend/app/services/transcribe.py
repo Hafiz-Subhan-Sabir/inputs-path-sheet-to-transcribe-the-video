@@ -1,4 +1,6 @@
 import re
+import threading
+import time
 from typing import Callable, Optional
 
 from app.config import get_settings
@@ -152,20 +154,45 @@ def _transcribe_faster_whisper(
     }
 
 
-def _transcribe_openai(audio_path: str, language: Optional[str]) -> dict:
+def _transcribe_openai(
+    audio_path: str,
+    language: Optional[str],
+    on_progress: Optional[Callable[[str, float], None]] = None,
+) -> dict:
     from openai import OpenAI
 
     settings = get_settings()
-    client = OpenAI(api_key=settings.openai_api_key)
+    client = OpenAI(api_key=settings.openai_api_key, timeout=600.0)
 
-    with open(audio_path, "rb") as f:
-        response = client.audio.transcriptions.create(
-            model="whisper-1",
-            file=f,
-            language=None if not language or language == "auto" else language,
-            response_format="verbose_json",
-            timestamp_granularities=["segment"],
-        )
+    if on_progress:
+        on_progress("Uploading audio to OpenAI Whisper…", 0.15)
+
+    stop_heartbeat = threading.Event()
+
+    def _heartbeat() -> None:
+        pct = 0.25
+        while not stop_heartbeat.wait(6):
+            pct = min(0.48, pct + 0.02)
+            if on_progress:
+                on_progress("Still transcribing with OpenAI Whisper (cloud)…", pct)
+
+    heartbeat = threading.Thread(target=_heartbeat, daemon=True)
+    heartbeat.start()
+
+    try:
+        with open(audio_path, "rb") as f:
+            if on_progress:
+                on_progress("Transcribing with OpenAI Whisper (cloud)…", 0.25)
+            response = client.audio.transcriptions.create(
+                model="whisper-1",
+                file=f,
+                language=None if not language or language == "auto" else language,
+                response_format="verbose_json",
+                timestamp_granularities=["segment"],
+            )
+    finally:
+        stop_heartbeat.set()
+        heartbeat.join(timeout=1)
 
     segments: list[dict] = []
     for seg in response.segments or []:
@@ -207,7 +234,7 @@ def transcribe_source(
         audio_path, duration_hint = download_audio_from_url(source)
     else:
         if on_progress:
-            on_progress("Preparing local audio", 0.01)
+            on_progress("Extracting audio from video…", 0.02)
         audio_path, duration_hint = prepare_local_audio(source)
 
     if on_progress:
@@ -215,10 +242,16 @@ def transcribe_source(
 
     settings = get_settings()
     engine = settings.whisper_engine.lower()
+    has_openai = bool(settings.openai_api_key.strip())
+    # Local files: prefer on-device Whisper for live progress. Online URLs: prefer OpenAI when available.
+    prefer_openai = engine == "openai" or (
+        engine == "auto" and has_openai and source_type == "online"
+    )
+    prefer_local = engine == "local" or (engine == "auto" and source_type == "local")
 
-    if engine == "openai" or (engine == "auto" and settings.openai_api_key.strip()):
+    if prefer_openai and not prefer_local:
         try:
-            result = _transcribe_openai(audio_path, language)
+            result = _transcribe_openai(audio_path, language, on_progress)
         except Exception as e:
             if engine == "openai":
                 raise VideoError(f"OpenAI transcription failed: {e}") from e
@@ -233,14 +266,12 @@ def transcribe_source(
                 audio_path, language, on_progress, duration_hint=duration_hint
             )
         except Exception as e:
-            if settings.openai_api_key.strip():
+            if has_openai and engine == "auto":
                 if on_progress:
                     on_progress("Retrying with OpenAI Whisper", 0.08)
-                result = _transcribe_openai(audio_path, language)
+                result = _transcribe_openai(audio_path, language, on_progress)
             else:
-                raise VideoError(
-                    "Transcription failed. Set OPENAI_API_KEY for fast cloud transcription."
-                ) from e
+                raise VideoError(f"Transcription failed: {e}") from e
 
     if on_progress:
         on_progress("Finalizing transcript", 0.99)

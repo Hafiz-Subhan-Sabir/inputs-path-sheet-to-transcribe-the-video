@@ -28,8 +28,8 @@ const config: Config = {
         "accent-rose": "var(--accent-rose)",
       },
       boxShadow: {
-        glow: "0 0 40px -10px var(--glow)",
-        "glow-sm": "0 0 20px -6px var(--glow)",
+        glow: "0 0 28px -14px var(--glow)",
+        "glow-sm": "0 0 14px -8px var(--glow)",
       },
       animation: {
         shimmer: "shimmer 2s infinite",
@@ -52,8 +52,8 @@ const config: Config = {
           to: { opacity: "1", transform: "scale(1)" },
         },
         "border-glow": {
-          "0%, 100%": { boxShadow: "0 0 16px -4px rgba(34, 211, 238, 0.35)" },
-          "50%": { boxShadow: "0 0 28px -4px rgba(167, 139, 250, 0.45)" },
+          "0%, 100%": { boxShadow: "0 0 10px -6px rgba(34, 211, 238, 0.16)" },
+          "50%": { boxShadow: "0 0 14px -6px rgba(167, 139, 250, 0.18)" },
         },
         "float-orb": {
           "0%, 100%": { transform: "translate(0, 0) scale(1)" },

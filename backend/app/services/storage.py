@@ -37,13 +37,51 @@ class Storage:
             except Exception:
                 result["sheet_url"] = None
         result["docs_folder_id"] = raw.get("docs_folder_id")
+        result["registry_owner_email"] = raw.get("registry_owner_email")
+        result["output_doc_id"] = raw.get("output_doc_id")
         return result
+
+    def get_registry_sheet(self, email: str) -> Optional[str]:
+        """Return the registry sheet URL for this Google account, if any."""
+        if not email:
+            return None
+        raw = self._read_json(self.config_path)
+        key = email.strip().lower()
+        by_email = raw.get("sheets_by_email_enc", {})
+        if key in by_email:
+            try:
+                return decrypt_value(by_email[key], self.secret)
+            except Exception:
+                pass
+        owner = (raw.get("registry_owner_email") or "").strip().lower()
+        if owner == key and raw.get("sheet_url_enc"):
+            try:
+                return decrypt_value(raw["sheet_url_enc"], self.secret)
+            except Exception:
+                pass
+        return None
+
+    def save_registry_sheet(self, email: str, sheet_url: str) -> None:
+        """Save registry sheet URL for a specific Google account."""
+        data = self._read_json(self.config_path)
+        key = email.strip().lower()
+        by_email = data.get("sheets_by_email_enc", {})
+        by_email[key] = encrypt_value(sheet_url, self.secret)
+        data["sheets_by_email_enc"] = by_email
+        data["registry_owner_email"] = key
+        data["sheet_url_enc"] = encrypt_value(sheet_url, self.secret)
+        self._write_json(self.config_path, data)
 
     def save_admin_config(self, sheet_url: str, docs_folder_id: Optional[str] = None) -> None:
         data = self._read_json(self.config_path)
         data["sheet_url_enc"] = encrypt_value(sheet_url, self.secret)
         if docs_folder_id is not None:
             data["docs_folder_id"] = docs_folder_id
+        self._write_json(self.config_path, data)
+
+    def save_output_doc_id(self, doc_id: str) -> None:
+        data = self._read_json(self.config_path)
+        data["output_doc_id"] = doc_id
         self._write_json(self.config_path, data)
 
     def is_admin_configured(self) -> bool:

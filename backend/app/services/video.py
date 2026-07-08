@@ -20,6 +20,19 @@ def _base_ydl_opts() -> dict:
     return opts
 
 
+def _ffmpeg_binary() -> str:
+    ffmpeg = get_settings().ffmpeg_location.strip()
+    if ffmpeg:
+        p = Path(ffmpeg)
+        if p.is_file():
+            return str(p)
+        candidate = p / "ffmpeg.exe"
+        if candidate.is_file():
+            return str(candidate)
+        return str(p / "ffmpeg.exe")
+    return "ffmpeg"
+
+
 def _ffprobe_binary() -> str:
     ffmpeg = get_settings().ffmpeg_location.strip()
     if ffmpeg:
@@ -110,38 +123,43 @@ def prepare_local_audio(path_str: str) -> tuple[str, float]:
         raise VideoError("File not found at path")
 
     ext = path.suffix.lower()
-    audio_exts = {".mp3", ".wav", ".m4a"}
+    audio_exts = {".mp3", ".wav", ".m4a", ".flac", ".ogg"}
+    probed = probe_media_duration(str(path))
     if ext in audio_exts:
-        return str(path), 0.0
+        return str(path), probed
 
     tmp_dir = tempfile.mkdtemp(prefix="vts_local_")
     out_path = str(Path(tmp_dir) / "audio.mp3")
 
-    ydl_opts = {
-        **_base_ydl_opts(),
-        "format": "bestaudio/best",
-        "outtmpl": out_path.replace(".mp3", ".%(ext)s"),
-        "postprocessors": [
-            {
-                "key": "FFmpegExtractAudio",
-                "preferredcodec": "mp3",
-                "preferredquality": "192",
-            }
-        ],
-    }
-
-    probed = probe_media_duration(str(path))
     try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(str(path), download=True)
-            duration = float(info.get("duration") or 0)
-    except Exception:
-        return str(path), probed
-
-    if probed > duration:
-        duration = probed
-
-    audio_files = list(Path(tmp_dir).glob("audio.*"))
-    if audio_files:
-        return str(audio_files[0]), duration
-    return str(path), duration
+        result = subprocess.run(
+            [
+                _ffmpeg_binary(),
+                "-y",
+                "-i",
+                str(path),
+                "-vn",
+                "-acodec",
+                "libmp3lame",
+                "-q:a",
+                "5",
+                out_path,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=max(120, int(probed * 2) + 30) if probed > 0 else 600,
+            check=False,
+        )
+        if result.returncode != 0:
+            raise VideoError(
+                f"FFmpeg could not extract audio. Is FFmpeg installed? {result.stderr[:300]}"
+            )
+        if not Path(out_path).exists():
+            raise VideoError("FFmpeg did not produce an audio file")
+        return out_path, probed
+    except subprocess.TimeoutExpired as e:
+        raise VideoError("Audio extraction timed out — file may be too large or corrupt") from e
+    except VideoError:
+        raise
+    except Exception as e:
+        raise VideoError(f"Could not prepare audio from file: {e}") from e

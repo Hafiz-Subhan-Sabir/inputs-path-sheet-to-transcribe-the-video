@@ -2,14 +2,18 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { CyberFrame } from "@/components/cyber-frame";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { toast } from "@/hooks/use-toast";
 import { api } from "@/lib/api";
 import { Lock, Loader2, Shield } from "lucide-react";
 
-export function AdminSection() {
+interface AdminSectionProps {
+  onSaved?: () => void;
+}
+
+export function AdminSection({ onSaved }: AdminSectionProps) {
   const [configured, setConfigured] = useState(false);
   const [locked, setLocked] = useState(true);
   const [password, setPassword] = useState("");
@@ -69,10 +73,11 @@ export function AdminSection() {
         sheet_url: sheetUrl.trim(),
         docs_folder_id: docsFolderId.trim() || undefined,
       });
-      toast({ title: "Admin config saved", description: "Settings locked automatically." });
+      toast({ title: "Input sheet saved", description: "Settings locked automatically." });
       setSheetUrl("");
       setDocsFolderId("");
       await loadStatus();
+      onSaved?.();
     } catch (err) {
       toast({
         title: "Save failed",
@@ -97,22 +102,23 @@ export function AdminSection() {
   };
 
   return (
-    <Card className="border-amber-900/50 bg-zinc-950">
-      <CardHeader>
-        <div className="flex items-center gap-2">
-          <Shield className="h-5 w-5 text-amber-500" />
-          <CardTitle>Admin — Google Sheet Registry</CardTitle>
+    <CyberFrame color="copper" interactive>
+      <div className="space-y-4 p-6">
+        <div className="space-y-1.5">
+          <div className="flex items-center gap-2">
+            <Shield className="h-5 w-5 text-[#b84dff]" />
+            <h3 className="text-lg font-semibold text-[#b84dff]">Admin — Input Queue Sheet</h3>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            One-time Google Sheet URL with program queue. Can also be set via{" "}
+            <code className="text-xs">INPUT_SHEET_URL</code> in backend <code className="text-xs">.env</code>.
+          </p>
         </div>
-        <CardDescription>
-          Password-protected configuration. Sheet URL is never exposed unless unlocked.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
         {locked ? (
           <>
             <div className="space-y-2">
               <Label htmlFor="admin-password">
-                <Lock className="inline h-3.5 w-3.5 mr-1" />
+                <Lock className="mr-1 inline h-3.5 w-3.5" />
                 Unlock admin settings
               </Label>
               <Input
@@ -126,7 +132,7 @@ export function AdminSection() {
             </div>
             {configured && (
               <div className="space-y-2">
-                <Label>Google Sheet registry URL</Label>
+                <Label>Input queue sheet URL</Label>
                 <Input readOnly value="••••••••••" className="font-mono" />
               </div>
             )}
@@ -138,7 +144,7 @@ export function AdminSection() {
         ) : (
           <>
             <div className="space-y-2">
-              <Label htmlFor="sheet-url">Google Sheet registry URL *</Label>
+              <Label htmlFor="sheet-url">Input queue Google Sheet URL *</Label>
               <Input
                 id="sheet-url"
                 value={sheetUrl}
@@ -146,22 +152,22 @@ export function AdminSection() {
                 placeholder="https://docs.google.com/spreadsheets/d/..."
               />
               <p className="text-xs text-zinc-500">
-                Columns: Title | Google Docs Link | Date | Time | Source Video | Language | Created At
+                Columns: Program Title | Video Path | Status | Error
               </p>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="folder-id">Default Google Docs folder ID (optional)</Label>
+              <Label htmlFor="folder-id">Google Docs folder ID (optional)</Label>
               <Input
                 id="folder-id"
                 value={docsFolderId}
                 onChange={(e) => setDocsFolderId(e.target.value)}
-                placeholder="Drive folder ID"
+                placeholder="Drive folder for output doc"
               />
             </div>
             <div className="flex gap-3">
               <Button onClick={handleSave} disabled={loading}>
                 {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                Save admin config
+                Save input sheet
               </Button>
               <Button variant="outline" onClick={handleLock}>
                 Lock again
@@ -169,7 +175,7 @@ export function AdminSection() {
             </div>
           </>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </CyberFrame>
   );
 }

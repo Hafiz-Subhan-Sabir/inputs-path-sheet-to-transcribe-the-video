@@ -7,11 +7,14 @@ const badgeVariants = cva(
   {
     variants: {
       variant: {
-        default: "border-cyan-500/25 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300",
-        secondary: "border-border bg-surface-muted text-muted-foreground",
-        warning: "border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-400",
-        online: "border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-400",
-        local: "border-purple-200 bg-purple-50 text-purple-700 dark:border-purple-800 dark:bg-purple-950 dark:text-purple-400",
+        default: "border-[#00c8ff]/40 bg-[#00c8ff]/10 text-[#00c8ff]",
+        secondary: "border-[#ff2bd6]/40 bg-[#ff2bd6]/10 text-[#ff2bd6]",
+        warning: "border-[#ff2244]/45 bg-[#ff2244]/10 text-[#ff2244]",
+        online: "border-[#00c8ff]/40 bg-[#00c8ff]/10 text-[#00c8ff]",
+        local: "border-[#b84dff]/40 bg-[#b84dff]/10 text-[#b84dff]",
+        success: "border-[#00ff88]/45 bg-[#00ff88]/10 text-[#00ff88]",
+        pending: "border-[#ffd000]/40 bg-[#ffd000]/10 text-[#ffd000]",
+        activity: "border-[#00fff5]/50 bg-[#00fff5]/10 text-[#00fff5] animate-pulse-glow",
       },
     },
     defaultVariants: { variant: "default" },

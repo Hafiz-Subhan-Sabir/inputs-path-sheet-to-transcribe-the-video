@@ -36,6 +36,18 @@ class JobManager:
                 self._jobs[job_id] = Job(**data)
         except Exception:
             self._jobs = {}
+        self._recover_interrupted_jobs()
+
+    def _recover_interrupted_jobs(self) -> None:
+        """Jobs left running when the server restarts cannot continue."""
+        changed = False
+        for job in self._jobs.values():
+            if job.status in ("pending", "running"):
+                job.status = "failed"
+                job.error = "Interrupted by server restart. Click the video again to transcribe."
+                changed = True
+        if changed:
+            self._save()
 
     def _save(self) -> None:
         data = {job_id: asdict(job) for job_id, job in self._jobs.items()}

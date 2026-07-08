@@ -222,42 +222,18 @@ export const api = {
   prefetchStatus: (cacheId: string) =>
     apiFetch<PrefetchStatusResponse>(`/api/video/prefetch/${cacheId}`, {}, 30000),
 
-  runAutoPipeline: (body: {
-    source: string;
-    type: "local" | "online";
-    title?: string;
-    upload_id?: string;
-    prefetch_cache_id?: string;
-  }) =>
-    apiFetch<import("./types").AutoPipelineResponse>(
-      "/api/pipeline/auto",
-      { method: "POST", body: JSON.stringify(body) },
-      60 * 60 * 1000
-    ),
+  batchConfig: () => apiFetch<import("./types").BatchConfigResponse>("/api/batch/config"),
 
-  pipelineFinish: async (
-    body: {
-      source: string;
-      transcript: string;
-      detected_language: string;
-      duration: number;
-      title?: string;
-      upload_filename?: string;
-      target_languages: string[];
-    },
-    onUpdate?: (status: JobStatusResponse) => void
-  ) => {
-    const start = await apiFetch<{ job_id: string }>("/api/pipeline/finish", {
-      method: "POST",
-      body: JSON.stringify(body),
-    });
-    await waitForJob(start.job_id, onUpdate ?? (() => {}), 2000, 30 * 60 * 1000);
-    const full = await api.jobStatus(start.job_id, true);
-    if (!full.result) {
-      throw new Error("Pipeline finished but no result was returned.");
-    }
-    return full.result as import("./types").AutoPipelineResponse;
-  },
+  batchQueue: () => apiFetch<import("./types").BatchQueueResponse>("/api/batch/queue"),
+
+  batchRun: () =>
+    apiFetch<import("./types").BatchRunResponse>("/api/batch/run", { method: "POST" }, 60000),
+
+  batchReset: () =>
+    apiFetch<{ success: boolean; cleared_lock: boolean; sheet_rows_reset: number }>(
+      "/api/batch/reset",
+      { method: "POST" }
+    ),
 };
 
 export function waitForJob(

@@ -1,12 +1,14 @@
-# Video Transcript Studio
+# The Syndicate Programs Description Generator
 
-Full-stack application for generating highly accurate video transcripts, optionally translating them, saving to Google Docs, and logging metadata to a password-protected Google Sheet registry.
+Batch tool that reads a Google Sheet queue of programs, transcribes each video (local path or YouTube URL), generates catalog descriptions with **OpenAI** or **Gemini**, and appends them to a single shared Google Doc titled **The Syndicate Programs Description**.
+
+Forked from Video Transcript Studio — adapted for sequential batch processing.
 
 ## Monorepo structure
 
 ```
-video-transcript-studio/
-├── frontend/          # Next.js 14 (App Router) + TypeScript + Tailwind + shadcn/ui
+syn-video-transcript-gemini/
+├── frontend/          # Next.js 14 + TypeScript + Tailwind
 ├── backend/           # FastAPI Python 3.11+
 ├── README.md
 └── .env.example
@@ -16,18 +18,16 @@ video-transcript-studio/
 
 - **Node.js 18+** and npm
 - **Python 3.11+**
-- **ffmpeg** — required for audio extraction ([download](https://ffmpeg.org/download.html))
-- **yt-dlp** — installed via pip; used for online video URLs
+- **ffmpeg** — audio extraction ([download](https://ffmpeg.org/download.html))
+- **yt-dlp** — installed via pip for online video URLs
+- **Google Cloud** project with Docs, Drive, and Sheets APIs enabled
+- **OpenAI API key** and/or **Gemini API key** for description generation
 
 ### Windows (ffmpeg)
 
 ```powershell
 winget install Gyan.FFmpeg
 ```
-
-### faster-whisper model
-
-The first transcription run downloads the Whisper model automatically (`WHISPER_MODEL=medium` by default). For best accuracy, set `WHISPER_MODEL=large-v3` in `.env`.
 
 ## Quick start
 
@@ -39,7 +39,7 @@ python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 copy ..\.env.example .env
-# Edit .env with your credentials
+# Edit .env: GOOGLE_*, GEMINI_API_KEY, INPUT_SHEET_URL (optional)
 uvicorn app.main:app --reload --port 8000
 ```
 
@@ -54,51 +54,67 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000)
 
-## Google Cloud setup
+## Input Google Sheet format
 
-1. Go to [Google Cloud Console](https://console.cloud.google.com/)
-2. Create a project and enable:
-   - Google Docs API
-   - Google Drive API
-   - Google Sheets API
-   - Cloud Translation API (optional, for production translation)
-3. Create **OAuth 2.0 Client ID** (Web application)
-   - Authorized redirect URI: `http://localhost:8000/api/auth/google/callback`
-4. Copy Client ID and Secret to backend `.env`
-5. Create a Google Sheet with header row:
-   `Title | Google Docs Link | Date | Time | Source Video | Language | Created At`
-6. Connect Google account in the app, then unlock admin settings to save the Sheet URL
+Row 1 = headers:
 
-## Environment variables
+| Program Title | Video Path | Status | Error |
+|---------------|------------|--------|-------|
+| Show Name Ep 1 | C:\Videos\ep1.mp4 | pending | |
+| Show Name Ep 2 | https://youtube.com/watch?v=xxx | pending | |
 
-See `.env.example` for all variables. Key settings:
+- **Status** values: `pending` | `processing` | `done` | `failed` (updated by the app)
+- Configure sheet URL once via Admin UI or `INPUT_SHEET_URL` in `.env`
+
+## Output Google Doc
+
+- **Title:** `The Syndicate Programs Description` (configurable via `OUTPUT_DOC_TITLE`)
+- One shared document for all programs
+- Each program: **HEADING_1** = program title, structured Gemini description below
+- Page break between programs
+
+## Description prompt
+
+Edit `backend/app/prompts/program_description.txt` for your Syndicate writing instructions.
+
+With **OpenAI**, that file is used as the **system prompt**; each batch row sends the program title + transcript as the user message.
+
+With **Gemini**, the same file plus the title/transcript are sent in one request.
 
 | Variable | Description |
 |----------|-------------|
-| `ADMIN_PASSWORD` | Password to unlock admin Sheet URL config |
-| `SECRET_KEY` | Encryption key for tokens and Sheet URL at rest |
+| `INPUT_SHEET_URL` | Google Sheet queue URL (or use Admin UI) |
+| `DESCRIPTION_PROVIDER` | `openai`, `gemini`, or `auto` (default: prefers OpenAI if `OPENAI_API_KEY` is set) |
+| `OPENAI_API_KEY` | OpenAI key for descriptions |
+| `OPENAI_MODEL` | e.g. `gpt-4o-mini`, `gpt-4o` |
+| `GEMINI_API_KEY` | Optional Gemini key |
+| `GEMINI_MODEL` | e.g. `gemini-2.0-flash` |
+| `OUTPUT_DOC_TITLE` | Shared output doc title |
+| `ADMIN_PASSWORD` | Admin unlock for sheet URL config |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | OAuth credentials |
 | `WHISPER_MODEL` | `medium` or `large-v3` |
-| `OPENAI_API_KEY` | Optional Whisper API fallback |
-| `GOOGLE_TRANSLATE_API_KEY` | Production translation (googletrans used as dev fallback) |
-| `NEXT_PUBLIC_API_URL` | Frontend → backend URL |
+| `WHISPER_ENGINE` | `auto` uses OpenAI Whisper for online URLs when key set |
 
 ## API endpoints
 
 | Method | Endpoint | Purpose |
 |--------|----------|---------|
-| POST | `/api/detect-source` | Auto-detect local vs online |
-| POST | `/api/transcribe` | Start async transcription job |
-| POST | `/api/transcribe/sync` | Synchronous transcription |
-| GET | `/api/jobs/{id}/status` | Poll job progress |
-| POST | `/api/upload` | Upload video file (browser) |
-| POST | `/api/translate` | Translate transcript |
+| GET | `/api/batch/config` | Batch + sheet configuration status |
+| GET | `/api/batch/queue` | Read input sheet rows |
+| POST | `/api/batch/run` | Process all pending rows (background job) |
+| GET | `/api/batch/status/{id}` | Poll batch job progress |
 | GET | `/api/auth/google` | Start OAuth |
-| GET | `/api/auth/status` | Connection status |
-| POST | `/api/docs/create` | Create Google Doc + optional sheet log |
-| POST | `/api/admin/unlock` | Verify admin password |
-| POST | `/api/admin/config` | Save encrypted Sheet URL |
-| POST | `/api/pipeline/run` | Full pipeline |
+| POST | `/api/admin/unlock` | Unlock admin settings |
+| POST | `/api/admin/config` | Save input sheet URL |
+
+## Workflow
+
+1. Create input Google Sheet with queue rows (`pending` status)
+2. Set `INPUT_SHEET_URL` or save via Admin (password-protected)
+3. Connect Google account (Docs + Sheets access)
+4. Set `OPENAI_API_KEY` and `DESCRIPTION_PROVIDER=openai` in backend `.env`
+5. Click **Process pending rows** — each row is handled one at a time
+6. Open the output Google Doc for all generated descriptions
 
 ## Tests
 
@@ -108,30 +124,6 @@ cd backend
 pytest tests/ -v
 ```
 
-## Seed script (Google OAuth + Sheet)
-
-After connecting Google via the UI once:
-
-```powershell
-cd backend
-python scripts/seed_google.py
-```
-
-## Security notes
-
-- Admin password is verified server-side only (`POST /api/admin/unlock`)
-- Sheet URL stored encrypted; never returned unless admin session active (15 min JWT cookie)
-- Unlock rate-limited: 5 attempts per 15 minutes
-- Google refresh tokens encrypted at rest
-
-## Workflow
-
-1. Paste a YouTube URL or local path into the smart input
-2. Generate transcript (faster-whisper with VAD + timestamps)
-3. Optionally translate to target language
-4. Connect Google account → save to Docs with metadata
-5. Admin configures registry Sheet URL once (password-locked)
-
 ---
 
-Built for YouTube scripts, teaching material, and multilingual transcripts.
+Built for The Syndicate program catalog workflows.

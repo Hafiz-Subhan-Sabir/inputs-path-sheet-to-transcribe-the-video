@@ -164,6 +164,7 @@ class AutoPipelineRunResponse(BaseModel):
     doc_url: str
     sheet_url: str
     sheet_logged: bool
+    sheet_warning: Optional[str] = None
     duration: float
 
 
@@ -219,3 +220,37 @@ class UploadCompleteRequest(BaseModel):
     upload_id: str
     filename: str
     total_chunks: int
+
+
+class BatchRowResponse(BaseModel):
+    row_index: int
+    program_title: str
+    video_path: str
+    status: str
+    error: Optional[str] = None
+
+
+class BatchQueueResponse(BaseModel):
+    rows: list[BatchRowResponse] = Field(default_factory=list)
+    pending_count: int = 0
+    processing_count: int = 0
+    done_count: int = 0
+    failed_count: int = 0
+    total_count: int = 0
+    input_sheet_url: Optional[str] = None
+    output_doc_url: Optional[str] = None
+
+
+class BatchConfigResponse(BaseModel):
+    input_sheet_configured: bool
+    input_sheet_url_masked: str = ""
+    output_doc_url: Optional[str] = None
+    google_connected: bool = False
+    batch_workers: int = 3
+    description_provider: str = "AI"
+
+
+class BatchRunResponse(BaseModel):
+    job_id: str
+    pending_count: int
+    batch_workers: int = 3
